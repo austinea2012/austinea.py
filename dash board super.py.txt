@@ -1,0 +1,227 @@
+
+
+
+
+import streamlit as st
+import pandas as pd
+import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
+from datetime import datetime, timedelta
+
+# ------------------------------
+# Page config
+st.set_page_config(page_title="Supermarket Sales & Customer Analytics Dashboard", layout="wide")
+st.title("🛒 Supermarket Sales & Customer Analytics Dashboard")
+st.markdown("Analyze sales trends, basket value, category performance, and customer demographics across stores and time periods.")
+
+# ------------------------------
+# Generate synthetic supermarket data
+@st.cache_data
+def load_data():
+    np.random.seed(42)
+    
+    # Date range: last 24 months
+    end_date = datetime(2024, 12, 31)
+    start_date = end_date - timedelta(days=730)  # 2 years
+    date_range = pd.date_range(start=start_date, end=end_date, freq='MS')  # monthly data
+    
+    stores = ["Downtown", "Uptown", "Westside", "Eastside", "South Mall"]
+    categories = ["Fresh Produce", "Dairy & Eggs", "Meat & Seafood", "Bakery", "Beverages", 
+                  "Snacks", "Frozen Foods", "Household Essentials", "Personal Care"]
+    customer_types = ["Regular", "Premium", "New", "Seasonal"]
+    
+    data = []
+    for date in date_range:
+        for store in stores:
+            for category in categories:
+                for cust_type in customer_types:
+                    # Base sales amount
+                    sales = np.random.uniform(5000, 30000)
+                    # Adjust sales based on store popularity
+                    if store == "Downtown":
+                        sales *= 1.3
+                    elif store == "Westside":
+                        sales *= 0.8
+                    # Category influence
+                    if category in ["Fresh Produce", "Meat & Seafood"]:
+                        sales *= 1.2
+                    # Customer type influence
+                    if cust_type == "Premium":
+                        sales *= 1.4
+                    elif cust_type == "New":
+                        sales *= 0.7
+                    
+                    transactions = int(sales / np.random.uniform(20, 50))  # avg basket size $20-$50
+                    basket_value = sales / transactions
+                    
+                    # Foot traffic (number of customers)
+                    foot_traffic = int(transactions / np.random.uniform(0.6, 0.9))  # conversion rate
+                    
+                    data.append({
+                        "Date": date,
+                        "Store": store,
+                        "Product_Category": category,
+                        "Customer_Type": cust_type,
+                        "Sales": round(sales, 2),
+                        "Transactions": transactions,
+                        "Average_Basket_Value": round(basket_value, 2),
+                        "Foot_Traffic": foot_traffic
+                    })
+    
+    df = pd.DataFrame(data)
+    # Additional demographic-like data for pie chart (customer type share)
+    # Create a simpler aggregated version for the pie chart
+    demo_data = []
+    for _, row in df.iterrows():
+        # Expand to individual customer counts (just for proportional pie)
+        for _ in range(int(row["Transactions"] / 10)):  # reduce rows for performance
+            demo_data.append({
+                "Date": row["Date"],
+                "Store": row["Store"],
+                "Customer_Type": row["Customer_Type"]
+            })
+    demo_df = pd.DataFrame(demo_data)
+    return df, demo_df
+
+df, demo_df = load_data()
+
+# ------------------------------
+# Sidebar filters
+st.sidebar.header("🔍 Filters")
+
+# Date range filter
+min_date = df["Date"].min()
+max_date = df["Date"].max()
+date_range = st.sidebar.date_input(
+    "Select Date Range",
+    value=(min_date, max_date),
+    min_value=min_date,
+    max_value=max_date
+)
+if len(date_range) == 2:
+    start_date, end_date = date_range
+    filtered_df = df[(df["Date"] >= pd.to_datetime(start_date)) & (df["Date"] <= pd.to_datetime(end_date))]
+    filtered_demo = demo_df[(demo_df["Date"] >= pd.to_datetime(start_date)) & (demo_df["Date"] <= pd.to_datetime(end_date))]
+else:
+    filtered_df = df.copy()
+    filtered_demo = demo_df.copy()
+
+# Store filter
+stores = st.sidebar.multiselect(
+    "Select Stores",
+    options=df["Store"].unique(),
+    default=df["Store"].unique()
+)
+filtered_df = filtered_df[filtered_df["Store"].isin(stores)]
+filtered_demo = filtered_demo[filtered_demo["Store"].isin(stores)]
+
+# Product category filter
+categories = st.sidebar.multiselect(
+    "Select Product Categories",
+    options=df["Product_Category"].unique(),
+    default=df["Product_Category"].unique()
+)
+filtered_df = filtered_df[filtered_df["Product_Category"].isin(categories)]
+filtered_demo = filtered_demo[filtered_demo["Product_Category"].isin(categories)]
+
+# Customer type filter
+cust_types = st.sidebar.multiselect(
+    "Select Customer Types",
+    options=df["Customer_Type"].unique(),
+    default=df["Customer_Type"].unique()
+)
+filtered_df = filtered_df[filtered_df["Customer_Type"].isin(cust_types)]
+filtered_demo = filtered_demo[filtered_demo["Customer_Type"].isin(cust_types)]
+
+# ------------------------------
+# Key Metrics
+st.markdown("---")
+col1, col2, col3, col4 = st.columns(4)
+with col1:
+    total_sales = filtered_df["Sales"].sum()
+    st.metric("Total Sales", f"${total_sales:,.0f}")
+with col2:
+    avg_basket = filtered_df["Average_Basket_Value"].mean()
+    st.metric("Avg Basket Value", f"${avg_basket:.2f}")
+with col3:
+    total_transactions = filtered_df["Transactions"].sum()
+    st.metric("Total Transactions", f"{total_transactions:,}")
+with col4:
+    avg_foot_traffic = filtered_df["Foot_Traffic"].mean()
+    st.metric("Avg Daily Foot Traffic", f"{avg_foot_traffic:.0f}")
+st.markdown("---")
+
+# ------------------------------
+# Visualizations
+
+# 1. Sales Trend Over Time
+st.subheader("📈 Monthly Sales Trend")
+sales_trend = filtered_df.groupby(["Date", "Store"])["Sales"].sum().reset_index()
+fig1 = px.line(sales_trend, x="Date", y="Sales", color="Store",
+               title="Sales by Store Over Time", markers=True)
+st.plotly_chart(fig1, use_container_width=True)
+
+# 2. Sales by Product Category (Bar)
+st.subheader("📊 Sales by Product Category")
+category_sales = filtered_df.groupby("Product_Category")["Sales"].sum().reset_index().sort_values("Sales", ascending=False)
+fig2 = px.bar(category_sales, x="Product_Category", y="Sales", color="Product_Category",
+              title="Total Sales per Category")
+st.plotly_chart(fig2, use_container_width=True)
+
+# 3. Average Basket Value by Store and Customer Type (Heatmap)
+st.subheader("💵 Average Basket Value: Store vs Customer Type")
+basket_heat = filtered_df.pivot_table(values="Average_Basket_Value", index="Store", columns="Customer_Type", aggfunc="mean")
+fig3 = px.imshow(basket_heat, text_auto=True, aspect="auto",
+                 title="Average Basket Value ($)",
+                 labels=dict(x="Customer Type", y="Store", color="Basket Value"))
+fig3.update_coloraxes(colorscale="Tealgrn", colorbar_title="$")
+st.plotly_chart(fig3, use_container_width=True)
+
+# 4. Customer Type Distribution (Pie Chart)
+st.subheader("👥 Customer Type Composition")
+cust_counts = filtered_demo["Customer_Type"].value_counts().reset_index()
+cust_counts.columns = ["Customer_Type", "Count"]
+fig4 = px.pie(cust_counts, values="Count", names="Customer_Type", title="Share of Customers by Type")
+st.plotly_chart(fig4, use_container_width=True)
+
+# 5. Transactions vs Foot Traffic (Scatter)
+st.subheader("🚶‍♂️ Transactions vs Foot Traffic")
+fig5 = px.scatter(filtered_df, x="Foot_Traffic", y="Transactions", color="Store", size="Sales",
+                  hover_data=["Product_Category", "Customer_Type"],
+                  title="Relationship: Foot Traffic vs Transactions (size = Sales)")
+st.plotly_chart(fig5, use_container_width=True)
+
+# 6. Top Performing Stores (Bar)
+st.subheader("🏆 Top Stores by Sales")
+store_sales = filtered_df.groupby("Store")["Sales"].sum().reset_index().sort_values("Sales", ascending=False)
+fig6 = px.bar(store_sales, x="Store", y="Sales", color="Store", title="Total Sales by Store")
+st.plotly_chart(fig6, use_container_width=True)
+
+# 7. Data Table
+st.subheader("📋 Detailed Data (Filtered)")
+st.dataframe(filtered_df, use_container_width=True)
+
+# 8. Download Button
+@st.cache_data
+def convert_df(df):
+    return df.to_csv(index=False).encode('utf-8')
+
+csv = convert_df(filtered_df)
+st.download_button(
+    label="Download Filtered Data as CSV",
+    data=csv,
+    file_name="supermarket_sales_data.csv",
+    mime="text/csv",
+)
+
+# Optional: Monthly performance heatmap (sales by weekday/month)
+st.subheader("📅 Monthly Sales Heatmap (Store Average)")
+# Create a month-year column
+filtered_df["Month_Year"] = filtered_df["Date"].dt.strftime("%Y-%m")
+pivot_heat = filtered_df.pivot_table(values="Sales", index="Store", columns="Month_Year", aggfunc="sum", fill_value=0)
+fig7 = px.imshow(pivot_heat, text_auto=True, aspect="auto",
+                 title="Sales Heatmap: Store vs Month",
+                 labels=dict(x="Month", y="Store", color="Sales"))
+st.plotly_chart(fig7, use_container_width=True)
+
